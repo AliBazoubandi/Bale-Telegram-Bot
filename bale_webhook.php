@@ -10,11 +10,25 @@ WebhookGuard::verify();
 // messages from a request_contact button. Verify against real traffic
 // once you have it — adjust the extraction below if the shape differs.
 $update = json_decode(file_get_contents('php://input'), true);
+if (!is_array($update)) {
+    http_response_code(200);
+    exit;
+}
 
-$message  = $update['message'] ?? null;
+if (isset($update['my_chat_member']) && !isset($update['message'])) {
+    try {
+        (new GroupQuestionHandler('bale'))->handleGroupUpdate($update);
+    } catch (Throwable $e) {
+        error_log('[bale_webhook my_chat_member] ' . $e->getMessage());
+    }
+    http_response_code(200);
+    exit;
+}
+
+$message  = $update['message'] ?? $update['edited_message'] ?? null;
 $chat     = $message['chat'] ?? [];
 $chatId   = $chat['id'] ?? null;
-$text     = $message['text'] ?? '';
+$text     = $message['text'] ?? ($message['caption'] ?? '');
 $chatType = $chat['type'] ?? null;
 
 if ($chatId === null) {
@@ -28,28 +42,13 @@ $isGroup = ($chatType !== null && $chatType !== 'private')
     || (is_numeric($chatId) && (int) $chatId < 0);
 
 if ($isGroup) {
-    // In groups, ignore all normal chatter so the bot never spams the group.
-    // Helper: allow admins to get the Chat ID or remove lingering keyboards via /id or /clean
-    $trimmedText = trim($text);
-    if (preg_match('/^\/(id|chatid|groupid|clean|remove_keyboard)(@\w+)?$/i', $trimmedText)) {
-        try {
-            $groupTitle = $chat['title'] ?? 'این گفتگو';
-            $bot = MessengerFactory::make('bale');
-            $bot->sendMessage(
-                (string) $chatId,
-                "📌 شناسه چت این گروه: `{$chatId}`\n"
-                . "🏷 نام گروه: {$groupTitle}\n\n"
-                . "✅ کیبورد ربات از گروه پاک شد.",
-                [
-                    'reply_markup' => ['remove_keyboard' => true],
-                ]
-            );
-        } catch (Throwable $e) {
-            error_log('[bale_webhook group id] ' . $e->getMessage());
-        }
+    try {
+        (new GroupQuestionHandler('bale'))->handleGroupUpdate($update);
+    } catch (Throwable $e) {
+        error_log('[bale_webhook group] ' . $e->getMessage());
     }
 
-    // Never pass group messages to ConversationHandler
+    // Never pass group messages to private onboarding ConversationHandler
     http_response_code(200);
     exit;
 }

@@ -8,11 +8,19 @@ RUN docker-php-ext-install mysqli
 # available for anything the app adds later.
 RUN a2enmod rewrite \
  && { \
+        echo 'ServerName localhost'; \
         echo '<Directory /var/www/html>'; \
         echo '    AllowOverride All'; \
-    echo '</Directory>'; \
+        echo '</Directory>'; \
     } > /etc/apache2/conf-available/docker-allow-override.conf \
  && a2enconf docker-allow-override
+
+# Match upload limits & timeout with application recommendations
+RUN { \
+        echo 'upload_max_filesize = 40M'; \
+        echo 'post_max_size = 40M'; \
+        echo 'max_execution_time = 150'; \
+    } > /usr/local/etc/php/conf.d/sendmessagebots.ini
 
 # Attachments are written OUTSIDE the webroot (/var/www/storage). Create the
 # directory up front and hand it to www-data (the user Apache/php runs as),

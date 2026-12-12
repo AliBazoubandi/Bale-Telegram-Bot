@@ -15,6 +15,7 @@
 - **پشتیبانی همزمان از تلگرام و بله:** ارسال پیام از طریق ساختار ماژولار و رابط یکپارچه [`MessengerClientInterface`](src/Messenger/MessengerClientInterface.php).
 - **سیستم مدیریت و ثبت خودکار مخاطبین:** ثبت خودکار مخاطبین از طریق دکمه «اشتراک‌گذاری شماره» در بات تلگرام و بله، به همراه امکان ثبت دستی، ویرایش، حذف، تنظیم پلتفرم ترجیحی و اتصال مستقیم شناسه‌های چت (Chat ID) و نام‌های کاربری در پنل مدیریت.
 - **ارسال نوتیفیکیشن از طریق API و متد PHP:** امکان ارسال متن، لینک و فایل ضمیمه (عکس یا PDF) به شماره تلفن مخاطب از طریق [`api_send.php`](api_send.php) یا کلاس [`NotificationSender`](src/NotificationSender.php).
+- **پاسخ‌گویی هوشمند در گروه‌ها (Group Q&A + AI Agent Harness):** با افزودن ربات به گروه‌های تلگرام یا بله، اعضا می‌توانند با تگ کردن ربات (`@bot_username`)، دستور `/ask` یا ریپلای روی پیام ربات سؤال بپرسند؛ سؤالات همراه با شناسه یکتای گروه (`group_uid`) در دیتابیس ذخیره شده، به اندپوینت ایجنت هوشمند (Hermes، Claude، OpenAI-compatible یا سرور اختصاصی) ارسال می‌شوند و پاسخ در همان گروه ارسال می‌گردد.
 - **مدیریت و تقسیم هوشمند پیام‌های طولانی (Message Chunking):** متون طولانی بر اساس خطوط، خطوط جداکننده و شروع بخش‌ها (فروشگاه‌ها/آیتم‌ها) بدون ناقص شدن محتوا به چند پیام متوالی تقسیم می‌شوند؛ هر بخش با شماره‌گذاری `X/Y` در خط نخست و تکرار هدر اصلی ارسال می‌شود تا عرض پیام‌ها یکنواخت و خوانا باقی بماند. متون همراه با فایل بالای ۱۰۲۴ کاراکتر نیز به صورت تفکیک‌شده ارسال می‌گردند.
 - **سیستم پیامک دعوت خودکار (SMS Fallback):** در صورت عدم اتصال شماره مخاطب به تلگرام یا بله، سیستم به صورت هوشمند از طریق پروکسی پیامک، پیامک دعوتی حاوی لینک راه‌اندازی ربات برای مخاطب ارسال می‌کند.
 - **امنیت سطح بالا:**
@@ -38,13 +39,15 @@ SendMessageBots/
 ├── bin/                   # ابزارهای خط فرمان (CLI)
 │   ├── check_requirements.php  # بررسی سلامت و نیازمندی‌های سیستم
 │   ├── create_admin.php        # ساخت حساب کاربری مدیر
+│   ├── process_group_question.php # پردازشگر پس‌زمینه سؤالات گروهی با AI Agent
 │   ├── register_app.php        # ثبت برنامه فرستنده جدید و دریافت app_key
 │   ├── register_webhooks.php   # ثبت خودکار وبهوک‌های تلگرام و بله
 │   └── setup_db.php            # راه‌اندازی دیتابیس و اجرای مایگریشن‌ها
 ├── database/              # اسکریپت‌های SQL
 │   ├── schema.sql              # ساختار اولیه دیتابیس
 │   ├── migrate_admin.sql       # جدول مدیران
-│   └── migrate_attachments.sql  # تغییرات فیلد و جدول ضمیمه‌ها
+│   ├── migrate_attachments.sql # تغییرات فیلد و جدول ضمیمه‌ها
+│   └── migrate_group_qa.sql    # جداول گروه‌ها و پرسش‌های گروهی (group_chats / group_questions)
 ├── docs/                  # مستندات تکمیلی استقرار
 │   └── WINDOWS_DEPLOYMENT_GUIDE.md  # راهنمای جامع استقرار سرور ویندوز
 ├── scripts/               # اسکریپت‌های اجرایی ویندوز (.bat)
@@ -61,7 +64,9 @@ SendMessageBots/
 │   ├── Db.php                  # درایور اتصال امن به پایگاه داده
 │   ├── Env.php                 # پارسر فایل تنظیمات محیطی (.env)
 │   ├── AttachmentValidator.php # اعتبارسنجی MIME و ذخیره امن فایل‌ها
+│   ├── AgentClient.php         # کلاینت ارتباط با Agent API (Hermes / Claude / OpenAI / Custom)
 │   ├── ConversationHandler.php # مدیریت تعاملی پیام‌ها و مکالمات بات
+│   ├── GroupQuestionHandler.php # مدیریت سؤالات تگ‌شده در گروه‌ها و ارسال پاسخ به همان گروه
 │   ├── NotificationSender.php  # موتور ارسال پیام به کاربران بر اساس شماره
 │   ├── PhoneNormalizer.php     # استانداردسازی شماره‌های ایرانی
 │   ├── WebhookGuard.php        # گارد امنیتی بررسی توکن محرمانه وبهوک‌ها
@@ -137,14 +142,46 @@ NGROK_AUTHTOKEN=your_ngrok_token
 
 ---
 
-## 🌐 تنظیم تونل اینترنتی ngrok با Docker
+## 🐳 اجرا با Docker Compose (همراه با MySQL و ngrok)
 
-برای تست وب‌هوک‌ها بر روی لوکال‌هاست، سرویس `ngrok` در `docker-compose.yml` پیکربندی شده تا به وب‌سرور میزبان ویندوز (`host.docker.internal:8080`) متصل شود:
-
+برای اجرای یکپارچه برنامه، دیتابیس MySQL و تونل `ngrok` در کانتینرها:
+1. در فایل `.env` مقادیر توکن ربات‌ها، `NGROK_AUTHTOKEN` و `AGENT_*` را تنظیم کنید (در صورت اشغال بودن پورت `8080` روی سیستم میزبان، `DOCKER_APP_PORT=8081` را تنظیم نمایید).
+2. تمام سرویس‌ها را بسازید و اجرا کنید:
 ```bash
-docker compose up -d ngrok
+docker compose up -d --build
 ```
-سپس آدرس عمومی اختصاص داده شده (مثلاً `https://your-subdomain.ngrok-free.dev`) را در مرحله بعد استفاده کنید. داشبورد وضعیت و لاگ درخواست‌های ngrok در آدرس `http://localhost:4040` در دسترس است.
+3. در اولین اجرا، یک کاربر مدیر ایجاد کنید:
+```bash
+docker compose exec app php bin/create_admin.php admin your_password "مدیر سیستم"
+```
+4. سرویس `ngrok` در `docker-compose.yml` به صورت خودکار به `app:80` متصل می‌شود. آدرس عمومی HTTPS را از داشبورد `http://localhost:4040` برداشته و وب‌هوک‌ها را ثبت کنید:
+```bash
+docker compose exec app php bin/register_webhooks.php "https://your-subdomain.ngrok-free.dev"
+```
+5. پنل مدیریت روی `http://localhost:8080/admin/` (یا پورت تنظیم‌شده در `DOCKER_APP_PORT`) و دیتابیس MySQL روی پورت `3307` (`DOCKER_DB_PORT`) در دسترس است.
+
+### اتصال Docker به Hermes API Gateway روی سیستم میزبان و ایمن‌سازی آن
+اگر **Hermes** روی پورت پیش‌فرض `8642` روی سیستم میزبان اجرا می‌شود، در فایل `.env` تنظیمات زیر را قرار دهید تا کانتینر Docker مستقیماً به میزبان متصل شود:
+```ini
+AGENT_ENABLED=true
+AGENT_API_URL=http://host.docker.internal:8642/v1/chat/completions
+AGENT_API_FORMAT=hermes
+AGENT_API_KEY=your_hermes_api_server_key
+AGENT_MODEL=hermes-agent
+AGENT_SAFE_MODE=true
+AGENT_MAX_QUESTION_CHARS=2000
+AGENT_RATE_LIMIT_PER_MIN=10
+AGENT_REQUIRE_APPROVED_GROUP=false
+```
+**ایمن‌سازی بسیار مهم Hermes در برابر دستورات مخرب کاربران گروه:**
+برای آنکه کاربران گروه نتوانند از طریق ربات دستورات سیستمی یا تغییر فایل روی سرور اجرا کنند، ابزارهای API Server هرمیس را در `config.yaml` غیرفعال کنید تا فقط پاسخ‌گویی متنی مجاز باشد (ابزارهای CLI شخصی شما دست‌نخورده باقی می‌مانند):
+```bash
+hermes config set platform_toolsets.api_server "[]"
+```
+پس از تغییر `.env`، سرویس `app` را بازآفرینی کنید:
+```bash
+docker compose up -d app
+```
 
 ---
 
@@ -188,6 +225,31 @@ curl -X POST "http://localhost:8080/api_send.php" \
   -F "attachment=@/path/to/invoice.pdf" \
   -F "attachment_type=document"
 ```
+
+---
+
+## 🤖 اتصال ربات به Agent Harness در گروه‌ها (Group Q&A)
+
+ربات‌ها علاوه بر ارسال اعلان، می‌توانند در گروه‌های تلگرام و بله به سؤالات کاربران پاسخ دهند:
+1. کاربر در گروه ربات را تگ می‌کند (`@bot_username سؤال شما`)، از دستور `/ask سؤال شما` استفاده می‌کند یا روی پیام قبلی ربات ریپلای می‌زند.
+2. پیام همراه با `group_uid` (شناسه گروه)، مشخصات فرستنده و نام گروه در جدول `group_questions` ذخیره می‌شود.
+3. سیستم سؤال را به اندپوینت تعریف‌شده در متغیر `AGENT_API_URL` در فایل `.env` ارسال می‌کند و پاسخ دریافتی را به همان گروه (و با ریپلای به پیام کاربر) برمی‌گرداند.
+
+### تنظیم متغیرهای `.env` برای Agent API
+```ini
+AGENT_ENABLED=true
+AGENT_API_URL=http://127.0.0.1:8000/ask
+# فرمت‌ها: auto | custom | openai | hermes | anthropic
+AGENT_API_FORMAT=auto
+AGENT_API_KEY=
+AGENT_MODEL=
+AGENT_TIMEOUT=120
+AGENT_ASYNC_PROCESSING=true
+```
+- **حالت `custom` (پیش‌فرض برای اندپوینت‌های اختصاصی):** بدنه JSON شامل `question`، `message`، `group_uid`، `group_title`، `platform` و `sender` ارسال می‌شود و پاسخ از فیلدهایی مانند `answer`، `response`، `reply`، `text`، `output` یا متن ساده خوانده می‌شود.
+- **حالت `hermes` / `openai`:** با سرورهای سازگار با OpenAI (`/v1/chat/completions` و Hermes) کار می‌کند.
+- **حالت `anthropic`:** با API پیام‌های Claude (`/v1/messages`) کار می‌کند.
+- **نکته تلگرام:** در تلگرام می‌توانید با `@bot_username` مستقیماً ربات را تگ کنید؛ در صورت نیاز می‌توانید در `@BotFather` گزینه `/setprivacy` را بررسی کنید تا ربات پیام‌های منشن‌شده یا کل پیام‌های گروه را دریافت کند.
 
 ---
 

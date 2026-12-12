@@ -33,5 +33,7 @@ require_once ROOT_PATH . '/src/Messenger/BaleBot.php';
 require_once ROOT_PATH . '/src/Messenger/MessengerFactory.php';
 
 // 5. Business Logic Services
+require_once ROOT_PATH . '/src/AgentClient.php';
 require_once ROOT_PATH . '/src/NotificationSender.php';
 require_once ROOT_PATH . '/src/ConversationHandler.php';
+require_once ROOT_PATH . '/src/GroupQuestionHandler.php';

@@ -97,16 +97,19 @@ executeSqlFile($conn, ROOT_PATH . '/database/schema.sql', 'Initial Schema');
 // 2. Run migrations
 executeSqlFile($conn, ROOT_PATH . '/database/migrate_admin.sql', 'Admin Migration');
 executeSqlFile($conn, ROOT_PATH . '/database/migrate_attachments.sql', 'Attachments Migration');
+executeSqlFile($conn, ROOT_PATH . '/database/migrate_group_qa.sql', 'Group Q&A Migration');
 
 // 3. Verify tables
 echo "\nVerifying database tables:\n";
 $tables = [
-    'apps'       => 'sender_apps',
-    'contacts'   => 'contacts',
-    'channels'   => 'contact_channels',
-    'logs'       => 'message_logs',
-    'admins'     => 'admin_users',
-    'throttles'  => 'login_throttles',
+    'apps'            => 'sender_apps',
+    'contacts'        => 'contacts',
+    'channels'        => 'contact_channels',
+    'logs'            => 'message_logs',
+    'admins'          => 'admin_users',
+    'throttles'       => 'login_throttles',
+    'group_chats'     => 'group_chats',
+    'group_questions' => 'group_questions',
 ];
 foreach ($tables as $alias => $tableName) {
     $res = $conn->query("SHOW TABLES LIKE '{$tableName}'");

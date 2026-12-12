@@ -51,6 +51,19 @@ abstract class AbstractHttpBotClient implements MessengerClientInterface
         return $this->call('sendDocument', $payload);
     }
 
+    public function getMe(): array
+    {
+        return $this->call('getMe', []);
+    }
+
+    public function sendChatAction(string $chatId, string $action = 'typing'): array
+    {
+        return $this->call('sendChatAction', [
+            'chat_id' => $chatId,
+            'action'  => $action,
+        ]);
+    }
+
     /**
      * Converts a local file path to a CURLFile if it exists on disk.
      */

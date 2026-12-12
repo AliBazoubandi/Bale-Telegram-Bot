@@ -27,4 +27,20 @@ interface MessengerClientInterface
      * @return array Decoded JSON response
      */
     public function sendDocument(string $chatId, string|CURLFile $document, ?string $caption = null, array $extra = []): array;
+
+    /**
+     * Returns basic information about the bot (id, username, first_name).
+     *
+     * @return array Decoded JSON response
+     */
+    public function getMe(): array;
+
+    /**
+     * Sends a chat action (e.g. 'typing') to indicate activity in a chat/group.
+     *
+     * @param string $chatId
+     * @param string $action
+     * @return array Decoded JSON response
+     */
+    public function sendChatAction(string $chatId, string $action = 'typing'): array;
 }
