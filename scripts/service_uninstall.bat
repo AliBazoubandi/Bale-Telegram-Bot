@@ -20,6 +20,7 @@ echo.
 
 set SERVICE_NAME=SendMessageBots
 set TASK_NAME=SendMessageBots_Server
+set RETRY_TASK_NAME=SendMessageBots_RetryWorker
 set PORT=8080
 
 :: 1. Remove NSSM Service
@@ -42,6 +43,9 @@ if exist "%NSSM_BIN%" (
 echo Removing scheduled task '%TASK_NAME%'...
 schtasks /End /TN "%TASK_NAME%" >nul 2>&1
 schtasks /Delete /TN "%TASK_NAME%" /F >nul 2>&1
+echo Removing scheduled retry worker '%RETRY_TASK_NAME%'...
+schtasks /End /TN "%RETRY_TASK_NAME%" >nul 2>&1
+schtasks /Delete /TN "%RETRY_TASK_NAME%" /F >nul 2>&1
 
 :: 3. Kill any lingering PHP process listening on port 8080
 echo Checking for active PHP server processes on port %PORT%...

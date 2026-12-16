@@ -7,7 +7,7 @@ $db = Db::conn();
 // ── Gather stats ─────────────────────────────────────────────────────
 $totalContacts = $db->query('SELECT COUNT(*) AS c FROM contacts')->fetch_assoc()['c'];
 $totalSent     = $db->query("SELECT COUNT(*) AS c FROM message_logs WHERE status = 'sent'")->fetch_assoc()['c'];
-$totalFailed   = $db->query("SELECT COUNT(*) AS c FROM message_logs WHERE status = 'failed'")->fetch_assoc()['c'];
+$totalFailed   = $db->query("SELECT COUNT(*) AS c FROM message_logs WHERE status IN ('failed', 'retrying')")->fetch_assoc()['c'];
 $totalApps     = $db->query("SELECT COUNT(*) AS c FROM sender_apps WHERE is_active = 1")->fetch_assoc()['c'];
 
 // ── Recent messages ──────────────────────────────────────────────────
@@ -23,7 +23,7 @@ $recentMessages = $db->query(
 $platformStats = $db->query(
     "SELECT platform, COUNT(*) AS total,
             SUM(status = 'sent') AS sent,
-            SUM(status = 'failed') AS failed
+            SUM(status IN ('failed', 'retrying')) AS failed
      FROM message_logs
      GROUP BY platform"
 )->fetch_all(MYSQLI_ASSOC);
@@ -192,6 +192,10 @@ ob_start();
                                 <?php if ($msg['status'] === 'sent'): ?>
                                     <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-50 text-success">
                                         <span class="w-1.5 h-1.5 rounded-full bg-success"></span> ارسال شده
+                                    </span>
+                                <?php elseif ($msg['status'] === 'retrying'): ?>
+                                    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-100">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> در حال تلاش مجدد
                                     </span>
                                 <?php else: ?>
                                     <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-50 text-danger">

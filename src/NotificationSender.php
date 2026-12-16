@@ -323,6 +323,119 @@ class NotificationSender
     }
 
     /**
+     * Retries one failed platform delivery without resending to other platforms.
+     *
+     * @return array{ok: bool, error: ?string}
+     */
+    public function retryMessageLog(int $messageLogId, bool $manual = false): array
+    {
+        $db = Db::conn();
+
+        if ($manual) {
+            $claim = $db->prepare(
+                "UPDATE message_logs
+                 SET status = 'retrying', retry_started_at = NOW(), retry_at = NULL, retry_count = 0
+                 WHERE id = ? AND status = 'failed'"
+            );
+        } else {
+            $claim = $db->prepare(
+                "UPDATE message_logs
+                 SET status = 'retrying', retry_started_at = NOW(), retry_at = NULL
+                 WHERE id = ? AND status = 'failed' AND retry_at IS NOT NULL AND retry_at <= NOW()"
+            );
+        }
+        $claim->bind_param('i', $messageLogId);
+        $claim->execute();
+        $claimed = $claim->affected_rows > 0;
+        $claim->close();
+
+        if (!$claimed) {
+            return ['ok' => false, 'error' => 'Message is not failed or is already being retried.'];
+        }
+
+        $stmt = $db->prepare(
+            'SELECT ml.*, cc.chat_id
+             FROM message_logs ml
+             LEFT JOIN contact_channels cc
+               ON cc.contact_id = ml.contact_id AND cc.platform = ml.platform
+             WHERE ml.id = ? LIMIT 1'
+        );
+        $stmt->bind_param('i', $messageLogId);
+        $stmt->execute();
+        $messageLog = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+
+        try {
+            if (!$messageLog || empty($messageLog['chat_id'])) {
+                throw new RuntimeException('No linked chat is available for this platform.');
+            }
+
+            $bot = MessengerFactory::make((string) $messageLog['platform']);
+            $finalText = (string) $messageLog['message'];
+            if (!empty($messageLog['link'])) {
+                $finalText .= "\n\n🔗 " . $messageLog['link'];
+            }
+
+            $attachment = !empty($messageLog['attachment_url'])
+                ? (string) $messageLog['attachment_url']
+                : null;
+            $attachmentType = $attachment !== null
+                ? $this->resolveAttachmentType($attachment, $messageLog['attachment_type'] ?? null)
+                : null;
+
+            if ($attachment !== null) {
+                if (mb_strlen($finalText, 'UTF-8') <= self::MAX_CAPTION_LENGTH) {
+                    if ($attachmentType === 'photo') {
+                        $bot->sendPhoto((string) $messageLog['chat_id'], $attachment, $finalText);
+                    } else {
+                        $bot->sendDocument((string) $messageLog['chat_id'], $attachment, $finalText);
+                    }
+                } else {
+                    if ($attachmentType === 'photo') {
+                        $bot->sendPhoto((string) $messageLog['chat_id'], $attachment);
+                    } else {
+                        $bot->sendDocument((string) $messageLog['chat_id'], $attachment);
+                    }
+                    $this->sendChunkedText($bot, (string) $messageLog['chat_id'], $finalText);
+                }
+            } else {
+                $this->sendChunkedText($bot, (string) $messageLog['chat_id'], $finalText);
+            }
+
+            $stmt = $db->prepare(
+                "UPDATE message_logs
+                 SET status = 'sent', error_message = NULL, retry_at = NULL,
+                     retry_started_at = NULL, sent_at = NOW()
+                 WHERE id = ? AND status = 'retrying'"
+            );
+            $stmt->bind_param('i', $messageLogId);
+            $stmt->execute();
+            $stmt->close();
+
+            return ['ok' => true, 'error' => null];
+        } catch (Throwable $e) {
+            $retryCount = $manual ? 0 : (int) ($messageLog['retry_count'] ?? 0) + 1;
+            $delayMinutes = $manual ? 5 : ($retryCount === 1 ? 10 : 15);
+            $retryAtSql = $retryCount < 3
+                ? 'DATE_ADD(NOW(), INTERVAL ' . $delayMinutes . ' MINUTE)'
+                : 'NULL';
+
+            $stmt = $db->prepare(
+                "UPDATE message_logs
+                 SET status = 'failed', error_message = ?, retry_count = ?, retry_at = {$retryAtSql},
+                     retry_started_at = NULL, sent_at = NOW()
+                 WHERE id = ? AND status = 'retrying'"
+            );
+            $error = $e->getMessage();
+            $stmt->bind_param('sii', $error, $retryCount, $messageLogId);
+            $stmt->execute();
+            $stmt->close();
+
+            return ['ok' => false, 'error' => $error];
+        }
+    }
+
+    /**
      * Sends a text message, automatically splitting it into chunks if it exceeds the limit.
      *
      * @param MessengerClientInterface $bot
@@ -449,11 +562,13 @@ class NotificationSender
             $hasAttachmentColumns = ($colRes && $colRes->num_rows > 0);
         }
 
+        $retryAtSql = $status === 'failed' ? 'DATE_ADD(NOW(), INTERVAL 5 MINUTE)' : 'NULL';
+
         if ($hasAttachmentColumns) {
             $stmt = $db->prepare(
                 'INSERT INTO message_logs
-                    (sender_app_id, contact_id, platform, phone_number, message, link, attachment_url, attachment_type, status, error_message)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                    (sender_app_id, contact_id, platform, phone_number, message, link, attachment_url, attachment_type, status, error_message, retry_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ' . $retryAtSql . ')'
             );
             $stmt->bind_param(
                 'iissssssss',
@@ -462,8 +577,8 @@ class NotificationSender
         } else {
             $stmt = $db->prepare(
                 'INSERT INTO message_logs
-                    (sender_app_id, contact_id, platform, phone_number, message, link, status, error_message)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+                    (sender_app_id, contact_id, platform, phone_number, message, link, status, error_message, retry_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ' . $retryAtSql . ')'
             );
             $stmt->bind_param(
                 'iissssss',

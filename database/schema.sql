@@ -56,14 +56,18 @@ CREATE TABLE IF NOT EXISTS message_logs (
     link          VARCHAR(2048)   NULL,
     attachment_url VARCHAR(2048)  NULL,
     attachment_type VARCHAR(32)   NULL,     -- 'photo' or 'document'
-    status        ENUM('sent', 'failed') NOT NULL,
+    status        ENUM('sent', 'failed', 'retrying') NOT NULL,
     error_message TEXT            NULL,
+    retry_count   TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    retry_at      DATETIME        NULL,
+    retry_started_at DATETIME    NULL,
     sent_at       DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     FOREIGN KEY (sender_app_id) REFERENCES sender_apps(id),
     FOREIGN KEY (contact_id) REFERENCES contacts(id),
     INDEX idx_phone (phone_number),
-    INDEX idx_sent_at (sent_at)
+    INDEX idx_sent_at (sent_at),
+    INDEX idx_message_retry (status, retry_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS admin_users (

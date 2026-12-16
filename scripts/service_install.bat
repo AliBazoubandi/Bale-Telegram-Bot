@@ -168,6 +168,8 @@ echo  - Startup: Automatic on Windows reboot (No user login needed)
 echo  - Local URL: http://localhost:%PORT%/admin/
 echo  - Control with: scripts\service_control.bat
 echo ========================================================
+call "%PROJECT_DIR%\scripts\install_retry_worker.bat" --quiet
+if errorlevel 1 echo [WARN] Automatic message retries were not installed. Run scripts\install_retry_worker.bat as Administrator.
 echo.
 pause
 exit /b 0
@@ -216,6 +218,8 @@ if %ERRORLEVEL% EQU 0 (
     echo  - Local URL:  http://localhost:%PORT%/admin/
     echo  - Control with: scripts\service_control.bat
     echo ========================================================
+    call "%PROJECT_DIR%\scripts\install_retry_worker.bat" --quiet
+    if errorlevel 1 echo [WARN] Automatic message retries were not installed. Run scripts\install_retry_worker.bat as Administrator.
 ) else (
     echo.
     echo [ERROR] Failed to register task with error code: %ERRORLEVEL%

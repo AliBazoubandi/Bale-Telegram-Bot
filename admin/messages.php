@@ -102,6 +102,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'send_
     exit;
 }
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'retry_message') {
+    if (!hash_equals($_SESSION['csrf_token'] ?? '', (string) ($_POST['csrf_token'] ?? ''))) {
+        $_SESSION['flash_msg'] = 'نشست شما منقضی شده است؛ دوباره تلاش کنید.';
+        $_SESSION['flash_type'] = 'error';
+        header('Location: messages.php');
+        exit;
+    }
+
+    $messageLogId = (int) ($_POST['message_log_id'] ?? 0);
+    try {
+        if ($messageLogId <= 0) {
+            throw new InvalidArgumentException('Invalid message log ID.');
+        }
+
+        $result = (new NotificationSender())->retryMessageLog($messageLogId, true);
+        if ($result['ok']) {
+            $_SESSION['flash_msg'] = 'پیام با موفقیت مجدداً ارسال شد.';
+            $_SESSION['flash_type'] = 'success';
+        } else {
+            $_SESSION['flash_msg'] = 'ارسال مجدد ناموفق بود: ' . ($result['error'] ?? 'خطای نامشخص');
+            $_SESSION['flash_type'] = 'error';
+        }
+    } catch (Throwable $e) {
+        error_log('[admin retry_message] ' . $e->getMessage());
+        $_SESSION['flash_msg'] = 'خطای داخلی هنگام ارسال مجدد پیام رخ داد.';
+        $_SESSION['flash_type'] = 'error';
+    }
+
+    header('Location: messages.php');
+    exit;
+}
+
 if (isset($_SESSION['flash_msg'])) {
     $msg = $_SESSION['flash_msg'];
     $msgType = $_SESSION['flash_type'];
@@ -261,6 +293,7 @@ ob_start();
                 <option value="">همه</option>
                 <option value="sent" <?= $fStatus === 'sent' ? 'selected' : '' ?>>Sent</option>
                 <option value="failed" <?= $fStatus === 'failed' ? 'selected' : '' ?>>Failed</option>
+                <option value="retrying" <?= $fStatus === 'retrying' ? 'selected' : '' ?>>Retrying</option>
             </select>
         </div>
 
@@ -301,7 +334,13 @@ ob_start();
                 </thead>
                 <tbody class="divide-y divide-gray-50">
                     <?php foreach ($messages as $msg): ?>
-                        <?php $isTg = ($msg['platform'] === 'telegram'); ?>
+                        <?php
+                        $isTg = ($msg['platform'] === 'telegram');
+                        $fullMessage = (string) $msg['message'];
+                        if (!empty($msg['link'])) {
+                            $fullMessage .= "\n\n🔗 " . $msg['link'];
+                        }
+                        ?>
                         <tr class="table-row">
                             <td class="px-6 py-3 whitespace-nowrap text-gray-500" title="<?= htmlspecialchars($msg['sent_at'], ENT_QUOTES, 'UTF-8') ?>">
                                 <?= Jalali::format($msg['sent_at']) ?>
@@ -318,11 +357,21 @@ ob_start();
                                 </span>
                             </td>
                             <td class="px-6 py-3 max-w-md">
-                                <div class="text-gray-800 break-words" title="<?= htmlspecialchars($msg['message'], ENT_QUOTES, 'UTF-8') ?>">
+                                <div class="text-gray-800 break-words">
                                     <?= nl2br(htmlspecialchars(mb_substr($msg['message'], 0, 100), ENT_QUOTES, 'UTF-8')) ?><?= mb_strlen($msg['message']) > 100 ? '…' : '' ?>
                                 </div>
                                 
                                 <div class="mt-1.5 flex flex-wrap items-center gap-2">
+                                    <button type="button"
+                                            onclick="copyFullMessage(this)"
+                                            data-message="<?= htmlspecialchars($fullMessage, ENT_QUOTES, 'UTF-8') ?>"
+                                            class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-gray-100 text-gray-700 text-xs hover:bg-gray-200 transition">
+                                        کپی متن کامل
+                                    </button>
+                                    <details class="text-xs text-gray-600">
+                                        <summary class="cursor-pointer hover:text-brand">نمایش متن کامل</summary>
+                                        <pre class="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-gray-50 p-3 text-xs"><?= htmlspecialchars($fullMessage, ENT_QUOTES, 'UTF-8') ?></pre>
+                                    </details>
                                     <?php if (!empty($msg['link'])): ?>
                                         <?php
                                         $rawLink = trim((string) $msg['link']);
@@ -372,10 +421,30 @@ ob_start();
                                     <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-50 text-success border border-green-100">
                                         <span class="w-1.5 h-1.5 rounded-full bg-success"></span> ارسال شده
                                     </span>
+                                <?php elseif ($msg['status'] === 'retrying'): ?>
+                                    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-100">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> در حال تلاش مجدد
+                                    </span>
                                 <?php else: ?>
                                     <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-50 text-danger border border-red-100 cursor-help" title="<?= htmlspecialchars($msg['error_message'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
                                         <span class="w-1.5 h-1.5 rounded-full bg-danger"></span> ناموفق
                                     </span>
+                                    <?php if (!empty($msg['retry_at'])): ?>
+                                        <div class="mt-1 text-[11px] text-gray-500">
+                                            تلاش خودکار: <?= Jalali::format($msg['retry_at']) ?>
+                                            (<?= (int) $msg['retry_count'] ?>/3)
+                                        </div>
+                                    <?php else: ?>
+                                        <div class="mt-1 text-[11px] text-gray-500">تلاش خودکار پایان یافته</div>
+                                    <?php endif; ?>
+                                    <form method="POST" class="mt-2">
+                                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
+                                        <input type="hidden" name="action" value="retry_message">
+                                        <input type="hidden" name="message_log_id" value="<?= (int) $msg['id'] ?>">
+                                        <button type="submit" class="px-2.5 py-1 rounded-lg border border-brand/30 text-xs text-brand bg-brand/5 hover:bg-brand hover:text-white cursor-pointer transition">
+                                            ارسال مجدد
+                                        </button>
+                                    </form>
                                 <?php endif; ?>
                             </td>
                         </tr>
@@ -529,6 +598,37 @@ ob_start();
 </div>
 
 <script>
+async function copyFullMessage(button) {
+    const text = button.dataset.message ?? '';
+    try {
+        await navigator.clipboard.writeText(text);
+    } catch (error) {
+        let copied = false;
+        try {
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            textarea.style.position = 'fixed';
+            textarea.style.opacity = '0';
+            document.body.appendChild(textarea);
+            textarea.select();
+            copied = document.execCommand('copy');
+            textarea.remove();
+        } catch (fallbackError) {
+            copied = false;
+        }
+        if (!copied) {
+            alert('کپی پیام انجام نشد. متن کامل را باز و دستی کپی کنید.');
+            return;
+        }
+    }
+
+    const originalText = button.textContent;
+    button.textContent = 'کپی شد';
+    window.setTimeout(() => {
+        button.textContent = originalText;
+    }, 1500);
+}
+
 function openSendModal() {
     document.getElementById('sendModal').classList.remove('hidden');
 }

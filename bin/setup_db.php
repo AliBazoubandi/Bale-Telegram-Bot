@@ -98,6 +98,7 @@ executeSqlFile($conn, ROOT_PATH . '/database/schema.sql', 'Initial Schema');
 executeSqlFile($conn, ROOT_PATH . '/database/migrate_admin.sql', 'Admin Migration');
 executeSqlFile($conn, ROOT_PATH . '/database/migrate_attachments.sql', 'Attachments Migration');
 executeSqlFile($conn, ROOT_PATH . '/database/migrate_group_qa.sql', 'Group Q&A Migration');
+executeSqlFile($conn, ROOT_PATH . '/database/migrate_message_retries.sql', 'Message Retries Migration');
 
 // 3. Verify tables
 echo "\nVerifying database tables:\n";
